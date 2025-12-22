@@ -1,0 +1,523 @@
+openapi: 3.1.0
+info:
+  title: GarmentLoop Products API
+  version: 1.0.0
+  description: Product catalog, categories, and search endpoints
+
+servers:
+  - url: /api/v1
+
+paths:
+  /categories:
+    get:
+      summary: List all categories
+      tags: [Categories]
+      parameters:
+        - name: includeInactive
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Category tree
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+
+  /categories/{slug}:
+    get:
+      summary: Get category by slug
+      tags: [Categories]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Category details with products
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryWithProducts'
+        '404':
+          description: Category not found
+
+  /products:
+    get:
+      summary: List products with filters
+      tags: [Products]
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+          description: Category slug
+        - name: size
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+        - name: color
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+        - name: minPrice
+          in: query
+          schema:
+            type: integer
+        - name: maxPrice
+          in: query
+          schema:
+            type: integer
+        - name: inStock
+          in: query
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [price_asc, price_desc, newest, bestselling]
+            default: newest
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 24
+            maximum: 100
+      responses:
+        '200':
+          description: Paginated product list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductListResponse'
+
+  /products/search:
+    get:
+      summary: Search products
+      tags: [Products]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductSummary'
+
+  /products/{slug}:
+    get:
+      summary: Get product details
+      tags: [Products]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product details with variants
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDetail'
+        '404':
+          description: Product not found
+
+  /products/{slug}/reviews:
+    get:
+      summary: Get product reviews
+      tags: [Products]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Paginated reviews
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewListResponse'
+    post:
+      summary: Submit a review
+      tags: [Products]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewInput'
+      responses:
+        '201':
+          description: Review submitted
+        '400':
+          description: Validation error
+        '401':
+          description: Not authenticated
+        '409':
+          description: Already reviewed
+
+  /products/{slug}/size-chart:
+    get:
+      summary: Get size chart for product category
+      tags: [Products]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Size chart
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SizeChart'
+
+  /banners:
+    get:
+      summary: Get active banners
+      tags: [Banners]
+      parameters:
+        - name: position
+          in: query
+          schema:
+            type: string
+            enum: [HERO, CATEGORY, SIDEBAR, POPUP]
+      responses:
+        '200':
+          description: Active banners
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Banner'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+          nullable: true
+        image:
+          type: string
+          nullable: true
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+        productCount:
+          type: integer
+
+    CategoryWithProducts:
+      allOf:
+        - $ref: '#/components/schemas/Category'
+        - type: object
+          properties:
+            products:
+              $ref: '#/components/schemas/ProductListResponse'
+
+    ProductSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        image:
+          type: string
+        priceMin:
+          type: integer
+          description: Lowest variant price in PKR
+        priceMax:
+          type: integer
+          description: Highest variant price in PKR
+        salePriceMin:
+          type: integer
+          nullable: true
+        inStock:
+          type: boolean
+        rating:
+          type: number
+          nullable: true
+        reviewCount:
+          type: integer
+
+    ProductDetail:
+      allOf:
+        - $ref: '#/components/schemas/ProductSummary'
+        - type: object
+          properties:
+            description:
+              type: string
+            category:
+              $ref: '#/components/schemas/Category'
+            fitType:
+              type: string
+              enum: [SLIM, REGULAR, RELAXED]
+            material:
+              type: string
+              nullable: true
+            careInstructions:
+              type: string
+              nullable: true
+            images:
+              type: array
+              items:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  alt:
+                    type: string
+                  isPrimary:
+                    type: boolean
+            variants:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProductVariant'
+            relatedProducts:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProductSummary'
+
+    ProductVariant:
+      type: object
+      properties:
+        id:
+          type: string
+        sku:
+          type: string
+        size:
+          type: string
+        color:
+          type: string
+        colorHex:
+          type: string
+          nullable: true
+        priceBase:
+          type: integer
+        priceSale:
+          type: integer
+          nullable: true
+        inventory:
+          type: integer
+        inStock:
+          type: boolean
+
+    ProductListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductSummary'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+        filters:
+          type: object
+          properties:
+            sizes:
+              type: array
+              items:
+                type: string
+            colors:
+              type: array
+              items:
+                type: string
+            priceRange:
+              type: object
+              properties:
+                min:
+                  type: integer
+                max:
+                  type: integer
+
+    SizeChart:
+      type: object
+      properties:
+        categoryId:
+          type: string
+        unit:
+          type: string
+          enum: [CM, INCHES]
+        measurements:
+          type: array
+          items:
+            type: object
+            properties:
+              size:
+                type: string
+              chest:
+                type: integer
+              waist:
+                type: integer
+              hip:
+                type: integer
+              length:
+                type: integer
+              sleeve:
+                type: integer
+
+    ReviewInput:
+      type: object
+      required:
+        - rating
+        - content
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        title:
+          type: string
+          maxLength: 200
+        content:
+          type: string
+          minLength: 10
+          maxLength: 2000
+
+    Review:
+      type: object
+      properties:
+        id:
+          type: string
+        rating:
+          type: integer
+        title:
+          type: string
+          nullable: true
+        content:
+          type: string
+        isVerified:
+          type: boolean
+        customerName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ReviewListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Review'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+        summary:
+          type: object
+          properties:
+            averageRating:
+              type: number
+            totalReviews:
+              type: integer
+            distribution:
+              type: object
+              additionalProperties:
+                type: integer
+
+    Banner:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+          nullable: true
+        imageUrl:
+          type: string
+        mobileImageUrl:
+          type: string
+          nullable: true
+        linkUrl:
+          type: string
+          nullable: true
+        linkText:
+          type: string
+          nullable: true
+        position:
+          type: string
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer

@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+.next/
+out/
+dist/
+build/
+
+# Package manager
+pnpm-lock.yaml
+package-lock.json
+yarn.lock
+
+# Generated files
+*.min.js
+*.min.css
+prisma/migrations/
+
+# Misc
+.git/
+.husky/_/
+coverage/
+.vercel/
+
+# Documentation
+*.md

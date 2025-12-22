@@ -1,0 +1,823 @@
+openapi: 3.1.0
+info:
+  title: GarmentLoop Admin API
+  version: 1.0.0
+  description: Admin portal endpoints for store management
+
+servers:
+  - url: /api/v1/admin
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      summary: Admin login
+      tags: [Admin Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                totpCode:
+                  type: string
+                  description: Required if 2FA enabled
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAuthResponse'
+        '401':
+          description: Invalid credentials
+        '403':
+          description: 2FA required
+
+  /dashboard:
+    get:
+      summary: Get dashboard metrics
+      tags: [Dashboard]
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [today, week, month]
+            default: today
+      responses:
+        '200':
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardData'
+
+  /products:
+    get:
+      summary: List products
+      tags: [Products]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, inactive, all]
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Product list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProductList'
+    post:
+      summary: Create product
+      tags: [Products]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+      responses:
+        '201':
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+
+  /products/{id}:
+    get:
+      summary: Get product
+      tags: [Products]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+    patch:
+      summary: Update product
+      tags: [Products]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+      responses:
+        '200':
+          description: Product updated
+    delete:
+      summary: Archive product
+      tags: [Products]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Product archived
+
+  /products/{id}/variants:
+    post:
+      summary: Add variant
+      tags: [Products]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariantInput'
+      responses:
+        '201':
+          description: Variant created
+
+  /products/{id}/variants/{variantId}:
+    patch:
+      summary: Update variant
+      tags: [Products]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: variantId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VariantInput'
+      responses:
+        '200':
+          description: Variant updated
+
+  /inventory:
+    get:
+      summary: Get inventory report
+      tags: [Inventory]
+      parameters:
+        - name: lowStock
+          in: query
+          schema:
+            type: boolean
+        - name: outOfStock
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Inventory data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryReport'
+
+  /inventory/bulk-update:
+    post:
+      summary: Bulk update inventory
+      tags: [Inventory]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - updates
+              properties:
+                updates:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      variantId:
+                        type: string
+                      inventory:
+                        type: integer
+      responses:
+        '200':
+          description: Inventory updated
+
+  /categories:
+    get:
+      summary: List categories
+      tags: [Categories]
+      responses:
+        '200':
+          description: Category tree
+    post:
+      summary: Create category
+      tags: [Categories]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+      responses:
+        '201':
+          description: Category created
+
+  /categories/{id}:
+    patch:
+      summary: Update category
+      tags: [Categories]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+      responses:
+        '200':
+          description: Category updated
+    delete:
+      summary: Delete category
+      tags: [Categories]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Category deleted
+
+  /orders:
+    get:
+      summary: List orders
+      tags: [Orders]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: Order number or customer email
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Order list
+
+  /orders/{orderNumber}:
+    get:
+      summary: Get order details
+      tags: [Orders]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order details
+
+  /orders/{orderNumber}/status:
+    patch:
+      summary: Update order status
+      tags: [Orders]
+      parameters:
+        - name: orderNumber
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [CONFIRMED, PROCESSING, SHIPPED, OUT_FOR_DELIVERY, DELIVERED, CANCELLED]
+                trackingNumber:
+                  type: string
+                adminNote:
+                  type: string
+      responses:
+        '200':
+          description: Status updated
+
+  /banners:
+    get:
+      summary: List banners
+      tags: [Banners]
+      responses:
+        '200':
+          description: Banner list
+    post:
+      summary: Create banner
+      tags: [Banners]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BannerInput'
+      responses:
+        '201':
+          description: Banner created
+
+  /banners/{id}:
+    patch:
+      summary: Update banner
+      tags: [Banners]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BannerInput'
+      responses:
+        '200':
+          description: Banner updated
+    delete:
+      summary: Delete banner
+      tags: [Banners]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Banner deleted
+
+  /discounts:
+    get:
+      summary: List discount codes
+      tags: [Discounts]
+      responses:
+        '200':
+          description: Discount list
+    post:
+      summary: Create discount code
+      tags: [Discounts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscountInput'
+      responses:
+        '201':
+          description: Discount created
+
+  /discounts/{id}:
+    patch:
+      summary: Update discount
+      tags: [Discounts]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscountInput'
+      responses:
+        '200':
+          description: Discount updated
+    delete:
+      summary: Deactivate discount
+      tags: [Discounts]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Discount deactivated
+
+  /upload:
+    post:
+      summary: Upload image
+      tags: [Media]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                folder:
+                  type: string
+                  enum: [products, banners, categories]
+      responses:
+        '200':
+          description: Upload successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  publicId:
+                    type: string
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    AdminAuthResponse:
+      type: object
+      properties:
+        admin:
+          type: object
+          properties:
+            id:
+              type: string
+            email:
+              type: string
+            name:
+              type: string
+            role:
+              type: string
+        token:
+          type: string
+
+    DashboardData:
+      type: object
+      properties:
+        sales:
+          type: object
+          properties:
+            total:
+              type: integer
+            count:
+              type: integer
+            change:
+              type: number
+              description: Percentage change from previous period
+        orders:
+          type: object
+          properties:
+            pending:
+              type: integer
+            processing:
+              type: integer
+            shipped:
+              type: integer
+        inventory:
+          type: object
+          properties:
+            lowStock:
+              type: integer
+            outOfStock:
+              type: integer
+        topProducts:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              sold:
+                type: integer
+              revenue:
+                type: integer
+        recentOrders:
+          type: array
+          items:
+            type: object
+
+    AdminProductList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminProduct'
+        pagination:
+          type: object
+
+    AdminProduct:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        category:
+          type: object
+        variants:
+          type: array
+          items:
+            type: object
+        totalInventory:
+          type: integer
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+
+    ProductInput:
+      type: object
+      required:
+        - name
+        - description
+        - categoryId
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        categoryId:
+          type: string
+        fitType:
+          type: string
+          enum: [SLIM, REGULAR, RELAXED]
+        material:
+          type: string
+        careInstructions:
+          type: string
+        images:
+          type: array
+          items:
+            type: object
+            properties:
+              url:
+                type: string
+              alt:
+                type: string
+              isPrimary:
+                type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+        isFeatured:
+          type: boolean
+        isActive:
+          type: boolean
+
+    VariantInput:
+      type: object
+      required:
+        - size
+        - color
+        - priceBase
+      properties:
+        sku:
+          type: string
+        size:
+          type: string
+        color:
+          type: string
+        colorHex:
+          type: string
+        priceBase:
+          type: integer
+        priceSale:
+          type: integer
+        inventory:
+          type: integer
+        lowStockThreshold:
+          type: integer
+        weight:
+          type: integer
+        isActive:
+          type: boolean
+
+    CategoryInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+        image:
+          type: string
+        parentId:
+          type: string
+        sortOrder:
+          type: integer
+        isActive:
+          type: boolean
+
+    BannerInput:
+      type: object
+      required:
+        - title
+        - imageUrl
+        - startsAt
+      properties:
+        title:
+          type: string
+        subtitle:
+          type: string
+        imageUrl:
+          type: string
+        mobileImageUrl:
+          type: string
+        linkUrl:
+          type: string
+        linkText:
+          type: string
+        position:
+          type: string
+          enum: [HERO, CATEGORY, SIDEBAR, POPUP]
+        sortOrder:
+          type: integer
+        startsAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        isActive:
+          type: boolean
+
+    DiscountInput:
+      type: object
+      required:
+        - code
+        - type
+        - value
+        - startsAt
+        - expiresAt
+      properties:
+        code:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [PERCENTAGE, FIXED_AMOUNT]
+        value:
+          type: integer
+        minOrderAmount:
+          type: integer
+        maxDiscount:
+          type: integer
+        usageLimit:
+          type: integer
+        perCustomerLimit:
+          type: integer
+        applicableCategories:
+          type: array
+          items:
+            type: string
+        startsAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        isActive:
+          type: boolean
+
+    InventoryReport:
+      type: object
+      properties:
+        summary:
+          type: object
+          properties:
+            totalVariants:
+              type: integer
+            totalInventory:
+              type: integer
+            lowStock:
+              type: integer
+            outOfStock:
+              type: integer
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              variantId:
+                type: string
+              sku:
+                type: string
+              productName:
+                type: string
+              size:
+                type: string
+              color:
+                type: string
+              inventory:
+                type: integer
+              lowStockThreshold:
+                type: integer
+              status:
+                type: string
+                enum: [ok, low, out]

@@ -1,0 +1,348 @@
+openapi: 3.1.0
+info:
+  title: GarmentLoop Chatbot API
+  version: 1.0.0
+  description: AI chatbot endpoints powered by Gemini LLM
+
+servers:
+  - url: /api/v1
+
+paths:
+  /chat/conversations:
+    post:
+      summary: Start new conversation
+      tags: [Chatbot]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                initialMessage:
+                  type: string
+                  description: Optional first message
+      responses:
+        '201':
+          description: Conversation started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+
+  /chat/conversations/{conversationId}:
+    get:
+      summary: Get conversation history
+      tags: [Chatbot]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Conversation with messages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '404':
+          description: Conversation not found
+
+  /chat/conversations/{conversationId}/messages:
+    post:
+      summary: Send message to chatbot
+      tags: [Chatbot]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageInput'
+      responses:
+        '200':
+          description: Chatbot response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '429':
+          description: Rate limit exceeded
+
+  /chat/conversations/{conversationId}/stream:
+    post:
+      summary: Send message with streaming response
+      tags: [Chatbot]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageInput'
+      responses:
+        '200':
+          description: Streaming response
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-sent events with chunks
+
+  /chat/conversations/{conversationId}/escalate:
+    post:
+      summary: Escalate to human support (WhatsApp)
+      tags: [Chatbot]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+                  description: Customer phone for callback
+      responses:
+        '200':
+          description: Escalation initiated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  whatsappUrl:
+                    type: string
+                    description: WhatsApp deep link with context
+                  summary:
+                    type: string
+                    description: Conversation summary for agent
+
+  /chat/conversations/{conversationId}/rate:
+    post:
+      summary: Rate conversation
+      tags: [Chatbot]
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - rating
+              properties:
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                feedback:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Rating submitted
+
+  /chat/suggestions:
+    get:
+      summary: Get quick action suggestions
+      tags: [Chatbot]
+      responses:
+        '200':
+          description: Suggested actions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/QuickAction'
+
+  /chat/size-recommendation:
+    post:
+      summary: Get size recommendation (tool endpoint)
+      tags: [Chatbot Tools]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - category
+              properties:
+                category:
+                  type: string
+                  description: Product category slug
+                chest:
+                  type: number
+                  description: Chest measurement in cm
+                waist:
+                  type: number
+                  description: Waist measurement in cm
+                height:
+                  type: number
+                  description: Height in cm
+                weight:
+                  type: number
+                  description: Weight in kg
+                fitPreference:
+                  type: string
+                  enum: [SLIM, REGULAR, RELAXED]
+      responses:
+        '200':
+          description: Size recommendation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SizeRecommendation'
+
+components:
+  schemas:
+    Conversation:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, RESOLVED, ESCALATED, ABANDONED]
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        createdAt:
+          type: string
+          format: date-time
+
+    Message:
+      type: object
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [user, assistant, system]
+        content:
+          type: string
+        toolCalls:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              arguments:
+                type: object
+              result:
+                type: object
+        timestamp:
+          type: string
+          format: date-time
+
+    MessageInput:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          maxLength: 1000
+        context:
+          type: object
+          description: Optional context (current page, product being viewed)
+          properties:
+            currentPage:
+              type: string
+            productId:
+              type: string
+            orderId:
+              type: string
+
+    ChatResponse:
+      type: object
+      properties:
+        message:
+          $ref: '#/components/schemas/Message'
+        suggestions:
+          type: array
+          items:
+            type: string
+          description: Follow-up suggestions
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatAction'
+          description: Actionable buttons
+
+    ChatAction:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [link, button, product]
+        label:
+          type: string
+        value:
+          type: string
+          description: URL or action identifier
+        data:
+          type: object
+          description: Additional data (e.g., product details)
+
+    QuickAction:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        icon:
+          type: string
+        prompt:
+          type: string
+          description: Pre-filled message to send
+
+    SizeRecommendation:
+      type: object
+      properties:
+        recommendedSize:
+          type: string
+        confidence:
+          type: number
+          description: 0-1 confidence score
+        explanation:
+          type: string
+        alternativeSize:
+          type: string
+          nullable: true
+        measurements:
+          type: object
+          properties:
+            chest:
+              type: integer
+            waist:
+              type: integer
+            length:
+              type: integer
