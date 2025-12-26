@@ -102,3 +102,43 @@ directories captured above]
 |-----------|------------|-------------------------------------|
 | [e.g., 4th project] | [current need] | [why 3 projects insufficient] |
 | [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient] |
+
+## Deployment Architecture
+
+**Required for production-ready features (per Constitution Principle IX)**
+
+### Environment Strategy
+
+- **Development**: [e.g., Local SQLite, no external services OR needs PostgreSQL + Redis]
+- **Staging**: [e.g., Vercel preview deployment with staging DB OR manual staging env]
+- **Production**: [e.g., Vercel with Vercel Postgres + Upstash Redis OR self-hosted Kubernetes]
+
+### Infrastructure Dependencies
+
+- **Database**: [e.g., PostgreSQL 15+ (Vercel Postgres recommended) with automated backups]
+- **Cache**: [e.g., Redis 7+ (Upstash recommended) for sessions and caching OR N/A for MVP]
+- **CDN**: [e.g., Cloudinary for images, Vercel Edge for static assets]
+- **Email**: [e.g., Resend for transactional emails (order confirmations, password resets)]
+- **Secrets**: [e.g., Vercel Environment Variables OR AWS Secrets Manager]
+- **Monitoring**: [e.g., Sentry for errors, Vercel Analytics for performance]
+
+### Deployment Process
+
+1. [e.g., Push to main → Vercel auto-deploys → Run post-deploy health checks]
+2. [e.g., Database migrations: Run `prisma migrate deploy` before deployment]
+3. [e.g., Rollback: Vercel instant rollback OR blue-green deployment strategy]
+
+### Production Readiness Requirements
+
+Per Constitution Pre-Production Checklist (checklist items applicable to this feature):
+
+- [ ] Infrastructure provisioned (database, Redis, CDN)
+- [ ] SSL/TLS configured
+- [ ] Secrets configured in platform secrets manager
+- [ ] Security headers configured (already in next.config.mjs)
+- [ ] Rate limiting enabled on API routes
+- [ ] Error tracking configured (Sentry)
+- [ ] Uptime monitoring configured
+- [ ] E2E tests passing for critical flows
+- [ ] Load testing completed (3x expected traffic)
+- [ ] Production runbook documented

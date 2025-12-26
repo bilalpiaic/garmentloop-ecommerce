@@ -51,6 +51,8 @@ description: "Task list template for feature implementation"
 - [ ] T001 Create project structure per implementation plan
 - [ ] T002 Initialize [language] project with [framework] dependencies
 - [ ] T003 [P] Configure linting and formatting tools
+- [ ] T004 [P] Setup deployment configuration (Vercel/Docker/CI-CD)
+- [ ] T005 [P] Configure environment variables structure (.env.example)
 
 ---
 
@@ -62,12 +64,14 @@ description: "Task list template for feature implementation"
 
 Examples of foundational tasks (adjust based on your project):
 
-- [ ] T004 Setup database schema and migrations framework
-- [ ] T005 [P] Implement authentication/authorization framework
-- [ ] T006 [P] Setup API routing and middleware structure
-- [ ] T007 Create base models/entities that all stories depend on
-- [ ] T008 Configure error handling and logging infrastructure
-- [ ] T009 Setup environment configuration management
+- [ ] T006 Setup database schema and migrations framework
+- [ ] T007 [P] Implement authentication/authorization framework
+- [ ] T008 [P] Setup API routing and middleware structure
+- [ ] T009 Create base models/entities that all stories depend on
+- [ ] T010 Configure error handling and logging infrastructure
+- [ ] T011 Setup environment configuration management
+- [ ] T012 [P] Configure security headers and rate limiting
+- [ ] T013 [P] Setup monitoring and error tracking (Sentry/equivalent)
 
 **Checkpoint**: Foundation ready - user story implementation can now begin in parallel
 
@@ -156,6 +160,75 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] TXXX [P] Additional unit tests (if requested) in tests/unit/
 - [ ] TXXX Security hardening
 - [ ] TXXX Run quickstart.md validation
+
+---
+
+## Phase N+1: Production Deployment & Infrastructure
+
+**Purpose**: Production readiness and infrastructure setup (per Constitution Principle IX)
+
+**⚠️ REQUIRED**: These tasks MUST be completed before production deployment
+
+### Infrastructure Provisioning
+
+- [ ] TXXX [P] Provision production database (PostgreSQL with automated backups)
+- [ ] TXXX [P] Provision Redis cache (Upstash or equivalent)
+- [ ] TXXX [P] Configure CDN for images and static assets (Cloudinary + Vercel Edge)
+- [ ] TXXX [P] Setup custom domain and SSL/TLS certificates
+- [ ] TXXX [P] Configure DNS records and verify propagation
+
+### Security & Secrets
+
+- [ ] TXXX [P] Migrate all secrets to platform secrets manager (Vercel/AWS Secrets Manager)
+- [ ] TXXX Verify security headers configuration (CSP, HSTS, X-Frame-Options)
+- [ ] TXXX [P] Enable rate limiting on all API routes
+- [ ] TXXX [P] Run security audit and fix critical/high vulnerabilities
+- [ ] TXXX Implement audit logging for sensitive operations
+
+### Monitoring & Observability
+
+- [ ] TXXX [P] Setup error tracking (Sentry or equivalent)
+- [ ] TXXX [P] Configure uptime monitoring (external ping service)
+- [ ] TXXX [P] Setup performance monitoring (Core Web Vitals tracking)
+- [ ] TXXX [P] Configure alert notifications (email/Slack for critical errors)
+- [ ] TXXX Create monitoring dashboard for key metrics
+
+### Data & Backups
+
+- [ ] TXXX Test database migrations in staging environment
+- [ ] TXXX Verify automated backup configuration (daily, 30-day retention)
+- [ ] TXXX Perform backup restore test in staging
+- [ ] TXXX Document data retention policies
+- [ ] TXXX Verify GDPR compliance (privacy policy, data deletion)
+
+### Testing & Validation
+
+- [ ] TXXX Run E2E tests for all critical flows (checkout, login, admin)
+- [ ] TXXX Perform load testing (3x expected traffic + 2x headroom)
+- [ ] TXXX Test payment gateway in sandbox mode
+- [ ] TXXX Verify email delivery (order confirmations, password resets)
+- [ ] TXXX Run Lighthouse CI and verify scores ≥90
+
+### Documentation & Procedures
+
+- [ ] TXXX [P] Create production runbook (common tasks, troubleshooting)
+- [ ] TXXX [P] Document incident response plan
+- [ ] TXXX [P] Document deployment rollback procedure
+- [ ] TXXX [P] Create on-call rotation schedule (if applicable)
+- [ ] TXXX Complete Pre-Production Readiness Checklist
+
+### Deployment
+
+- [ ] TXXX Configure production deployment pipeline
+- [ ] TXXX Setup blue-green deployment or zero-downtime strategy
+- [ ] TXXX Configure feature flags for gradual rollouts
+- [ ] TXXX Test automated rollback on error spike
+- [ ] TXXX Perform dry-run deployment to staging
+- [ ] TXXX Execute production deployment
+- [ ] TXXX Verify post-deployment health checks
+- [ ] TXXX Monitor error rates and performance for 24 hours post-launch
+
+**Checkpoint**: Application is production-ready and deployed
 
 ---
 

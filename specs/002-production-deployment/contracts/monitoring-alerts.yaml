@@ -1,0 +1,848 @@
+---
+name: Monitoring Alert Definitions
+version: 1.0.0
+description: Comprehensive alert rules and thresholds for production monitoring
+last_updated: 2025-01-24
+
+# Alert Configuration
+
+alert_channels:
+  slack:
+    critical: "#garmentloop-alerts"
+    high: "#garmentloop-alerts"
+    medium: "#garmentloop-monitoring"
+    low: "#garmentloop-monitoring"
+    deployments: "#deployments"
+
+  email:
+    critical: ["ops@garmentloop.com", "cto@garmentloop.com"]
+    high: ["ops@garmentloop.com"]
+    medium: ["ops@garmentloop.com"]
+    low: []
+
+  pagerduty:
+    critical: true
+    high: false
+    medium: false
+    low: false
+
+# Severity Definitions
+
+severity_levels:
+  CRITICAL:
+    description: Service completely unavailable, immediate action required
+    response_time: 15 minutes
+    escalation: Immediate
+    examples:
+      - Complete service outage
+      - Database unavailable
+      - Payment processing down
+      - Data corruption detected
+
+  HIGH:
+    description: Major functionality degraded, action required within 1 hour
+    response_time: 1 hour
+    escalation: After 30 minutes
+    examples:
+      - API error rate > 10%
+      - P95 latency > 5 seconds
+      - Authentication failures
+      - Search functionality down
+
+  MEDIUM:
+    description: Minor issues affecting some users, action required within 4 hours
+    response_time: 4 hours
+    escalation: After 2 hours
+    examples:
+      - API error rate > 5%
+      - P95 latency > 2 seconds
+      - Image loading issues
+      - Cache miss rate high
+
+  LOW:
+    description: Informational, action required within 24 hours
+    response_time: 24 hours
+    escalation: None
+    examples:
+      - API error rate > 1%
+      - Disk space > 70%
+      - Backup warnings
+      - Deprecated API usage
+
+  INFO:
+    description: Informational only, no action required
+    response_time: None
+    escalation: None
+    examples:
+      - Deployment notifications
+      - Feature flag changes
+      - Successful backups
+      - Performance reports
+
+# Application Alerts
+
+application_alerts:
+  error_rate:
+    - id: app-error-001
+      name: Critical Error Rate Spike
+      severity: CRITICAL
+      metric: error_rate
+      threshold: 10
+      operator: GT
+      window_minutes: 5
+      description: Error rate exceeds 10% for 5 consecutive minutes
+      query: |
+        SELECT
+          (COUNT(*) FILTER (WHERE status >= 500) * 100.0 / COUNT(*)) as error_rate
+        FROM requests
+        WHERE timestamp > NOW() - INTERVAL '5 minutes'
+      notify:
+        slack: true
+        email: true
+        pagerduty: true
+      actions:
+        - Check Sentry for error patterns
+        - Review recent deployments
+        - Check external service status
+        - Initiate incident response
+      runbook: docs/runbooks/high-error-rate.md
+
+    - id: app-error-002
+      name: High Error Rate
+      severity: HIGH
+      metric: error_rate
+      threshold: 5
+      operator: GT
+      window_minutes: 5
+      description: Error rate exceeds 5% for 5 consecutive minutes
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Investigate error patterns in Sentry
+        - Check for correlation with deployments
+        - Review infrastructure health
+      runbook: docs/runbooks/high-error-rate.md
+
+    - id: app-error-003
+      name: Elevated Error Rate
+      severity: MEDIUM
+      metric: error_rate
+      threshold: 1
+      operator: GT
+      window_minutes: 15
+      description: Error rate exceeds 1% for 15 consecutive minutes
+      notify:
+        slack: true
+      actions:
+        - Monitor error trends
+        - Review error details in Sentry
+      runbook: docs/runbooks/elevated-error-rate.md
+
+  latency:
+    - id: app-latency-001
+      name: Critical Latency
+      severity: CRITICAL
+      metric: p95_latency_ms
+      threshold: 5000
+      operator: GT
+      window_minutes: 5
+      description: P95 latency exceeds 5000ms for 5 consecutive minutes
+      notify:
+        slack: true
+        email: true
+        pagerduty: true
+      actions:
+        - Check database query performance
+        - Review external API latency
+        - Check for resource constraints
+        - Consider traffic spike
+      runbook: docs/runbooks/high-latency.md
+
+    - id: app-latency-002
+      name: High Latency
+      severity: HIGH
+      metric: p95_latency_ms
+      threshold: 2000
+      operator: GT
+      window_minutes: 10
+      description: P95 latency exceeds 2000ms for 10 consecutive minutes
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Review slow query logs
+        - Check cache hit rate
+        - Monitor external dependencies
+      runbook: docs/runbooks/high-latency.md
+
+    - id: app-latency-003
+      name: Elevated Latency
+      severity: MEDIUM
+      metric: p95_latency_ms
+      threshold: 1000
+      operator: GT
+      window_minutes: 15
+      description: P95 latency exceeds 1000ms for 15 consecutive minutes
+      notify:
+        slack: true
+      actions:
+        - Monitor latency trends
+        - Review performance metrics
+      runbook: docs/runbooks/performance-degradation.md
+
+  traffic:
+    - id: app-traffic-001
+      name: Unusual Traffic Spike
+      severity: HIGH
+      metric: requests_per_second
+      threshold: 1000
+      operator: GT
+      window_minutes: 5
+      description: Request rate exceeds 1000 RPS (5x normal)
+      baseline: 200
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Check for DDoS attack
+        - Review rate limiting effectiveness
+        - Monitor infrastructure capacity
+        - Consider scaling
+      runbook: docs/runbooks/traffic-spike.md
+
+    - id: app-traffic-002
+      name: Traffic Drop
+      severity: HIGH
+      metric: requests_per_second
+      threshold: 10
+      operator: LT
+      window_minutes: 10
+      description: Request rate drops below 10 RPS (20% of normal)
+      baseline: 50
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Check DNS resolution
+        - Verify CDN functionality
+        - Check for service outage
+        - Review recent deployments
+      runbook: docs/runbooks/traffic-drop.md
+
+  web_vitals:
+    - id: app-vitals-001
+      name: Poor LCP Performance
+      severity: MEDIUM
+      metric: lcp_p75
+      threshold: 2500
+      operator: GT
+      window_minutes: 30
+      description: Largest Contentful Paint P75 exceeds 2.5s
+      target: 2500
+      notify:
+        slack: true
+      actions:
+        - Review image optimization
+        - Check server response time
+        - Analyze render-blocking resources
+      runbook: docs/runbooks/web-vitals.md
+
+    - id: app-vitals-002
+      name: Poor CLS Performance
+      severity: MEDIUM
+      metric: cls_p75
+      threshold: 0.1
+      operator: GT
+      window_minutes: 30
+      description: Cumulative Layout Shift P75 exceeds 0.1
+      target: 0.1
+      notify:
+        slack: true
+      actions:
+        - Review layout shift sources
+        - Check for missing dimensions on images
+        - Analyze dynamic content
+      runbook: docs/runbooks/web-vitals.md
+
+    - id: app-vitals-003
+      name: Poor FID Performance
+      severity: LOW
+      metric: fid_p75
+      threshold: 100
+      operator: GT
+      window_minutes: 30
+      description: First Input Delay P75 exceeds 100ms
+      target: 100
+      notify:
+        slack: true
+      actions:
+        - Review JavaScript execution time
+        - Check for long tasks
+        - Optimize event handlers
+      runbook: docs/runbooks/web-vitals.md
+
+# Infrastructure Alerts
+
+infrastructure_alerts:
+  database:
+    - id: infra-db-001
+      name: Database Connection Failure
+      severity: CRITICAL
+      metric: database_connection_status
+      threshold: 0
+      operator: EQ
+      window_minutes: 1
+      description: Unable to establish database connection
+      notify:
+        slack: true
+        email: true
+        pagerduty: true
+      actions:
+        - Check database service status
+        - Verify connection credentials
+        - Review connection pool settings
+        - Check network connectivity
+      runbook: docs/runbooks/database-down.md
+
+    - id: infra-db-002
+      name: High Connection Pool Usage
+      severity: HIGH
+      metric: database_connection_pool_usage_percent
+      threshold: 90
+      operator: GT
+      window_minutes: 5
+      description: Connection pool usage exceeds 90%
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Review active connections
+        - Check for connection leaks
+        - Consider increasing pool size
+        - Review slow queries
+      runbook: docs/runbooks/database-connections.md
+
+    - id: infra-db-003
+      name: Slow Query Detected
+      severity: MEDIUM
+      metric: database_slow_query_count
+      threshold: 10
+      operator: GT
+      window_minutes: 10
+      description: More than 10 slow queries detected
+      query_threshold_ms: 1000
+      notify:
+        slack: true
+      actions:
+        - Review slow query log
+        - Check for missing indexes
+        - Analyze query execution plans
+        - Consider query optimization
+      runbook: docs/runbooks/slow-queries.md
+
+    - id: infra-db-004
+      name: Database Storage High
+      severity: HIGH
+      metric: database_storage_usage_percent
+      threshold: 85
+      operator: GT
+      window_minutes: 5
+      description: Database storage usage exceeds 85%
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Review data growth trends
+        - Check for data cleanup opportunities
+        - Plan storage expansion
+        - Review retention policies
+      runbook: docs/runbooks/database-storage.md
+
+  cache:
+    - id: infra-cache-001
+      name: Redis Connection Failure
+      severity: CRITICAL
+      metric: redis_connection_status
+      threshold: 0
+      operator: EQ
+      window_minutes: 1
+      description: Unable to establish Redis connection
+      notify:
+        slack: true
+        email: true
+        pagerduty: true
+      actions:
+        - Check Redis service status
+        - Verify connection credentials
+        - Review network connectivity
+        - Fallback to direct database queries
+      runbook: docs/runbooks/redis-down.md
+
+    - id: infra-cache-002
+      name: Low Cache Hit Rate
+      severity: MEDIUM
+      metric: redis_hit_rate_percent
+      threshold: 80
+      operator: LT
+      window_minutes: 15
+      description: Cache hit rate below 80%
+      target: 90
+      notify:
+        slack: true
+      actions:
+        - Review cache key patterns
+        - Check TTL configurations
+        - Analyze cache eviction rate
+        - Consider memory increase
+      runbook: docs/runbooks/cache-performance.md
+
+    - id: infra-cache-003
+      name: High Memory Usage
+      severity: HIGH
+      metric: redis_memory_usage_percent
+      threshold: 90
+      operator: GT
+      window_minutes: 5
+      description: Redis memory usage exceeds 90%
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Review eviction policy
+        - Check for memory leaks
+        - Analyze key size distribution
+        - Consider memory increase
+      runbook: docs/runbooks/redis-memory.md
+
+  cdn:
+    - id: infra-cdn-001
+      name: High 5xx Error Rate on CDN
+      severity: HIGH
+      metric: cdn_5xx_error_rate_percent
+      threshold: 5
+      operator: GT
+      window_minutes: 5
+      description: CDN 5xx error rate exceeds 5%
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Check origin server health
+        - Review CDN configuration
+        - Verify SSL certificates
+        - Check for DDoS attack
+      runbook: docs/runbooks/cdn-errors.md
+
+    - id: infra-cdn-002
+      name: Low Cache Hit Rate
+      severity: MEDIUM
+      metric: cdn_cache_hit_rate_percent
+      threshold: 70
+      operator: LT
+      window_minutes: 30
+      description: CDN cache hit rate below 70%
+      target: 90
+      notify:
+        slack: true
+      actions:
+        - Review cache headers
+        - Check for cache-busting parameters
+        - Analyze cacheable content
+        - Optimize cache configuration
+      runbook: docs/runbooks/cdn-cache.md
+
+# Business Alerts
+
+business_alerts:
+  payments:
+    - id: biz-pay-001
+      name: Payment Processing Failure
+      severity: CRITICAL
+      metric: payment_failure_rate_percent
+      threshold: 10
+      operator: GT
+      window_minutes: 5
+      description: Payment failure rate exceeds 10%
+      notify:
+        slack: true
+        email: true
+        pagerduty: true
+      actions:
+        - Check payment gateway status
+        - Verify API credentials
+        - Review recent transactions
+        - Contact payment provider
+      runbook: docs/runbooks/payment-failures.md
+
+    - id: biz-pay-002
+      name: Elevated Payment Failures
+      severity: HIGH
+      metric: payment_failure_rate_percent
+      threshold: 5
+      operator: GT
+      window_minutes: 10
+      description: Payment failure rate exceeds 5%
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Monitor failure patterns
+        - Review error messages
+        - Check for fraud detection issues
+      runbook: docs/runbooks/payment-failures.md
+
+  orders:
+    - id: biz-order-001
+      name: Order Processing Delay
+      severity: HIGH
+      metric: order_processing_time_p95_seconds
+      threshold: 300
+      operator: GT
+      window_minutes: 10
+      description: P95 order processing time exceeds 5 minutes
+      target: 30
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Check order processing queue
+        - Review database performance
+        - Check external integrations
+        - Verify inventory system
+      runbook: docs/runbooks/order-delays.md
+
+    - id: biz-order-002
+      name: No Orders Received
+      severity: HIGH
+      metric: orders_per_hour
+      threshold: 0
+      operator: EQ
+      window_minutes: 60
+      description: No orders received in the last hour during business hours
+      business_hours: "09:00-21:00 UTC"
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Check checkout functionality
+        - Verify payment gateway
+        - Test order flow end-to-end
+        - Review recent deployments
+      runbook: docs/runbooks/no-orders.md
+
+  authentication:
+    - id: biz-auth-001
+      name: High Authentication Failure Rate
+      severity: HIGH
+      metric: auth_failure_rate_percent
+      threshold: 30
+      operator: GT
+      window_minutes: 15
+      description: Authentication failure rate exceeds 30%
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Check authentication service status
+        - Review session management
+        - Check for brute force attacks
+        - Verify OAuth providers
+      runbook: docs/runbooks/auth-failures.md
+
+    - id: biz-auth-002
+      name: Unusual Login Activity
+      severity: MEDIUM
+      metric: login_attempts_per_minute
+      threshold: 100
+      operator: GT
+      window_minutes: 5
+      description: More than 100 login attempts per minute
+      baseline: 10
+      notify:
+        slack: true
+      actions:
+        - Check for brute force attack
+        - Review rate limiting effectiveness
+        - Check for credential stuffing
+        - Consider temporary lockdown
+      runbook: docs/runbooks/suspicious-auth.md
+
+# Security Alerts
+
+security_alerts:
+  rate_limiting:
+    - id: sec-rate-001
+      name: High Rate Limit Violations
+      severity: MEDIUM
+      metric: rate_limit_violations_per_minute
+      threshold: 100
+      operator: GT
+      window_minutes: 5
+      description: More than 100 rate limit violations per minute
+      notify:
+        slack: true
+      actions:
+        - Review violation sources
+        - Check for DDoS attack
+        - Verify rate limit configuration
+        - Consider IP blocking
+      runbook: docs/runbooks/rate-limit-violations.md
+
+  suspicious_activity:
+    - id: sec-sus-001
+      name: SQL Injection Attempt Detected
+      severity: CRITICAL
+      metric: sql_injection_attempts
+      threshold: 1
+      operator: GT
+      window_minutes: 5
+      description: Potential SQL injection detected
+      notify:
+        slack: true
+        email: true
+        pagerduty: true
+      actions:
+        - Block source IP immediately
+        - Review request logs
+        - Check for data breach
+        - Initiate security incident response
+      runbook: docs/runbooks/security-incident.md
+
+    - id: sec-sus-002
+      name: Unusual Admin Activity
+      severity: HIGH
+      metric: admin_actions_per_minute
+      threshold: 50
+      operator: GT
+      window_minutes: 5
+      description: Unusual volume of admin actions detected
+      baseline: 5
+      notify:
+        slack: true
+        email: true
+      actions:
+        - Review admin audit logs
+        - Verify admin user sessions
+        - Check for compromised accounts
+        - Consider temporary access restriction
+      runbook: docs/runbooks/unusual-admin-activity.md
+
+# Deployment Alerts
+
+deployment_alerts:
+  - id: deploy-001
+    name: Deployment Started
+    severity: INFO
+    trigger: deployment_started
+    notify:
+      slack: true
+      channel: "#deployments"
+    message: |
+      Deployment started
+      Environment: {environment}
+      Branch: {branch}
+      Commit: {commit}
+      Deployed by: {user}
+
+  - id: deploy-002
+    name: Deployment Succeeded
+    severity: INFO
+    trigger: deployment_succeeded
+    notify:
+      slack: true
+      channel: "#deployments"
+    message: |
+      Deployment succeeded
+      Environment: {environment}
+      URL: {deployment_url}
+      Duration: {duration_seconds}s
+
+  - id: deploy-003
+    name: Deployment Failed
+    severity: HIGH
+    trigger: deployment_failed
+    notify:
+      slack: true
+      email: true
+      channel: "#garmentloop-alerts"
+    message: |
+      Deployment failed
+      Environment: {environment}
+      Error: {error_message}
+      Logs: {log_url}
+    actions:
+      - Review deployment logs
+      - Check build errors
+      - Verify environment variables
+      - Consider rollback
+
+  - id: deploy-004
+    name: High Error Rate After Deployment
+    severity: CRITICAL
+    metric: error_rate_post_deployment
+    threshold: 5
+    operator: GT
+    window_minutes: 10
+    description: Error rate exceeds 5% within 10 minutes of deployment
+    notify:
+      slack: true
+      email: true
+      pagerduty: true
+    actions:
+      - Initiate immediate rollback
+      - Review deployment changes
+      - Check Sentry for new errors
+      - Notify team of rollback
+    runbook: docs/runbooks/deployment-rollback.md
+
+# Backup Alerts
+
+backup_alerts:
+  - id: backup-001
+    name: Backup Failed
+    severity: CRITICAL
+    trigger: backup_failed
+    notify:
+      slack: true
+      email: true
+    message: |
+      Database backup failed
+      Database: {database_name}
+      Error: {error_message}
+      Last successful backup: {last_success_time}
+    actions:
+      - Check backup service status
+      - Verify storage availability
+      - Review backup logs
+      - Attempt manual backup
+    runbook: docs/runbooks/backup-failures.md
+
+  - id: backup-002
+    name: Backup Verification Failed
+    severity: HIGH
+    trigger: backup_verification_failed
+    notify:
+      slack: true
+      email: true
+    message: |
+      Backup verification failed
+      Backup ID: {backup_id}
+      Issue: {verification_error}
+    actions:
+      - Re-run verification
+      - Check backup integrity
+      - Consider re-running backup
+    runbook: docs/runbooks/backup-verification.md
+
+  - id: backup-003
+    name: Backup Older Than 48 Hours
+    severity: CRITICAL
+    metric: hours_since_last_backup
+    threshold: 48
+    operator: GT
+    window_minutes: 60
+    description: Last successful backup is older than 48 hours
+    notify:
+      slack: true
+      email: true
+      pagerduty: true
+    actions:
+      - Check backup schedule
+      - Verify backup service running
+      - Attempt immediate backup
+      - Escalate to infrastructure team
+    runbook: docs/runbooks/backup-failures.md
+
+# Alert Suppression Rules
+
+suppression_rules:
+  maintenance_mode:
+    description: Suppress non-critical alerts during maintenance window
+    conditions:
+      - feature_flag: maintenanceMode
+        value: true
+    suppress_severity:
+      - LOW
+      - MEDIUM
+    notify_before_minutes: 30
+
+  known_issue:
+    description: Suppress alerts for known issues being worked on
+    conditions:
+      - incident_status: acknowledged
+    suppress_duration_minutes: 60
+    notify_channel: "#garmentloop-monitoring"
+
+  business_hours:
+    description: Adjust alert severity outside business hours
+    conditions:
+      - time_range: "21:00-09:00 UTC"
+    severity_adjustment:
+      LOW: INFO
+      MEDIUM: LOW
+
+# Alert Aggregation
+
+aggregation_rules:
+  error_clustering:
+    window_minutes: 5
+    group_by:
+      - error_type
+      - endpoint
+    min_count: 10
+    description: Group similar errors to reduce alert noise
+
+  deployment_correlation:
+    window_minutes: 30
+    correlate_with: deployment_events
+    description: Correlate alerts with recent deployments
+
+# Testing and Validation
+
+alert_testing:
+  smoke_tests:
+    - name: Test Slack webhook
+      command: curl -X POST $SLACK_WEBHOOK_URL -d '{"text":"Test alert"}'
+      expected: 200 OK
+
+    - name: Test Sentry connection
+      command: sentry-cli info
+      expected: Organization info displayed
+
+    - name: Test database health check
+      command: curl https://garmentloop.com/api/health/db
+      expected: 200 OK
+
+  monthly_validation:
+    - Verify all alert channels working
+    - Test escalation procedures
+    - Review alert false positive rate
+    - Update runbooks based on recent incidents
+    - Adjust thresholds based on baseline changes
+
+# Metrics
+
+alert_metrics:
+  track:
+    - alert_count_by_severity
+    - mean_time_to_acknowledge
+    - mean_time_to_resolve
+    - false_positive_rate
+    - alert_noise_ratio
+
+  targets:
+    mean_time_to_acknowledge_minutes:
+      CRITICAL: 15
+      HIGH: 60
+      MEDIUM: 240
+    false_positive_rate_percent:
+      target: 5
+      acceptable: 10
+
+# Notes
+# - Review and update alert thresholds quarterly based on baseline metrics
+# - All alerts should have corresponding runbooks
+# - Test alert channels monthly
+# - Conduct alert fatigue analysis quarterly
+# - Adjust suppression rules based on operational patterns

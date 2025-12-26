@@ -1,0 +1,844 @@
+---
+name: CI/CD Deployment Workflow Specification
+version: 1.0.0
+description: GitHub Actions CI/CD pipeline specification for GarmentLoop e-commerce
+last_updated: 2025-01-24
+
+# Workflow Overview
+
+workflows:
+  pull_request:
+    name: Pull Request Validation
+    trigger:
+      - event: pull_request
+        branches: [main, develop]
+        types: [opened, synchronize, reopened]
+    jobs:
+      - quality_checks
+      - security_scan
+      - build_validation
+      - deploy_preview
+      - e2e_tests
+
+  main_deployment:
+    name: Production Deployment
+    trigger:
+      - event: push
+        branches: [main]
+    jobs:
+      - quality_checks
+      - security_scan
+      - build_validation
+      - deploy_production
+      - smoke_tests
+      - notify_deployment
+
+  scheduled_tasks:
+    name: Scheduled Maintenance
+    trigger:
+      - event: schedule
+        cron: "0 2 * * *"  # Daily at 2 AM UTC
+    jobs:
+      - dependency_audit
+      - backup_verification
+      - performance_benchmarks
+
+# Job Definitions
+
+jobs:
+  quality_checks:
+    name: Code Quality Checks
+    runs_on: ubuntu-latest
+    timeout_minutes: 10
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+        with:
+          fetch_depth: 0  # Full history for better analysis
+
+      - name: Setup Node.js
+        action: actions/setup-node@v4
+        with:
+          node_version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        command: npm ci
+        description: Clean install dependencies
+        cache_key: node-modules-${{ hashFiles('package-lock.json') }}
+
+      - name: Lint code
+        command: npm run lint
+        description: Check code style and potential errors
+        continue_on_error: false
+        output: lint-results.txt
+
+      - name: Type check
+        command: npm run type-check
+        description: Verify TypeScript type safety
+        continue_on_error: false
+
+      - name: Unit tests
+        command: npm run test:unit -- --coverage
+        description: Run unit tests with coverage
+        continue_on_error: false
+        artifacts:
+          - name: coverage-report
+            path: coverage/
+            retention_days: 30
+
+      - name: Check code coverage
+        command: |
+          COVERAGE=$(cat coverage/coverage-summary.json | jq '.total.lines.pct')
+          if (( $(echo "$COVERAGE < 80" | bc -l) )); then
+            echo "Coverage $COVERAGE% is below 80% threshold"
+            exit 1
+          fi
+        description: Enforce minimum 80% code coverage
+        continue_on_error: false
+
+      - name: Check bundle size
+        command: npm run analyze
+        description: Verify bundle size hasn't increased significantly
+        continue_on_error: true
+
+    success_criteria:
+      - Linting passes with no errors
+      - Type checking passes
+      - All unit tests pass
+      - Code coverage >= 80%
+
+    failure_actions:
+      - Comment on PR with specific failures
+      - Block PR merge
+      - Notify author via Slack
+
+  security_scan:
+    name: Security Scanning
+    runs_on: ubuntu-latest
+    timeout_minutes: 15
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+
+      - name: Setup Node.js
+        action: actions/setup-node@v4
+        with:
+          node_version: "20"
+
+      - name: Audit dependencies
+        command: npm audit --production
+        description: Check for known vulnerabilities
+        continue_on_error: false
+        severity_threshold: moderate
+
+      - name: Check for secrets
+        action: trufflesecurity/trufflehog@v3
+        with:
+          path: ./
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+        description: Scan for accidentally committed secrets
+
+      - name: SAST scan
+        action: github/codeql-action/analyze@v2
+        with:
+          languages: javascript, typescript
+        description: Static application security testing
+
+      - name: Dependency review
+        action: actions/dependency-review-action@v3
+        if: github.event_name == 'pull_request'
+        description: Check for dependency vulnerabilities in PR
+
+    success_criteria:
+      - No critical or high vulnerabilities
+      - No secrets detected
+      - SAST scan passes
+
+    failure_actions:
+      - Block PR merge if critical issues found
+      - Create security issue in GitHub
+      - Notify security team via Slack
+
+  build_validation:
+    name: Build Validation
+    runs_on: ubuntu-latest
+    timeout_minutes: 15
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+
+      - name: Setup Node.js
+        action: actions/setup-node@v4
+        with:
+          node_version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        command: npm ci
+
+      - name: Generate Prisma client
+        command: npx prisma generate
+        description: Generate database client
+
+      - name: Build application
+        command: npm run build
+        description: Build Next.js application
+        env:
+          NODE_ENV: production
+          SKIP_ENV_VALIDATION: true
+
+      - name: Check build size
+        command: |
+          BUILD_SIZE=$(du -sh .next | cut -f1)
+          echo "Build size: $BUILD_SIZE"
+        description: Report build size
+        continue_on_error: true
+
+      - name: Upload build artifacts
+        action: actions/upload-artifact@v3
+        with:
+          name: build-artifacts
+          path: .next/
+          retention_days: 7
+
+    success_criteria:
+      - Build completes without errors
+      - No TypeScript errors
+      - No missing environment variables (with validation skip)
+
+    failure_actions:
+      - Comment on PR with build errors
+      - Block PR merge
+      - Notify author
+
+  deploy_preview:
+    name: Deploy Preview Environment
+    runs_on: ubuntu-latest
+    needs: [quality_checks, security_scan, build_validation]
+    if: github.event_name == 'pull_request'
+    timeout_minutes: 10
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+
+      - name: Deploy to Vercel Preview
+        action: amondnet/vercel-action@v25
+        id: deploy-preview
+        with:
+          vercel_token: ${{ secrets.VERCEL_TOKEN }}
+          vercel_org_id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel_project_id: ${{ secrets.VERCEL_PROJECT_ID }}
+          scope: ${{ secrets.VERCEL_ORG_ID }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Comment preview URL on PR
+        action: actions/github-script@v6
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `
+                ## Preview Deployment
+
+                ✅ Preview deployed successfully!
+
+                **URL**: ${{ steps.deploy-preview.outputs.preview-url }}
+
+                **Environment**: Preview
+                **Commit**: ${{ github.sha }}
+
+                ---
+
+                Next steps:
+                - [ ] Manual QA testing
+                - [ ] E2E tests (running automatically)
+                - [ ] Performance review
+              `
+            })
+
+      - name: Run database migrations (preview)
+        command: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.PREVIEW_DATABASE_URL }}
+        description: Apply database migrations to preview DB
+        continue_on_error: false
+
+    outputs:
+      preview_url: ${{ steps.deploy-preview.outputs.preview-url }}
+
+    success_criteria:
+      - Deployment completes successfully
+      - Preview URL is accessible
+      - Database migrations applied
+
+    failure_actions:
+      - Comment on PR with deployment error
+      - Notify team via Slack
+      - Provide deployment logs
+
+  e2e_tests:
+    name: End-to-End Tests
+    runs_on: ubuntu-latest
+    needs: deploy_preview
+    timeout_minutes: 20
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+
+      - name: Setup Node.js
+        action: actions/setup-node@v4
+        with:
+          node_version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        command: npm ci
+
+      - name: Install Playwright browsers
+        command: npx playwright install --with-deps
+        description: Install browser binaries
+
+      - name: Run E2E tests
+        command: npm run test:e2e
+        env:
+          PLAYWRIGHT_TEST_BASE_URL: ${{ needs.deploy_preview.outputs.preview_url }}
+          CI: true
+        description: Run Playwright E2E tests against preview
+        continue_on_error: false
+
+      - name: Upload test results
+        if: always()
+        action: actions/upload-artifact@v3
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention_days: 30
+
+      - name: Upload test videos
+        if: failure()
+        action: actions/upload-artifact@v3
+        with:
+          name: playwright-videos
+          path: test-results/
+          retention_days: 7
+
+      - name: Comment test results on PR
+        if: always()
+        action: actions/github-script@v6
+        with:
+          script: |
+            const fs = require('fs');
+            const testResults = JSON.parse(fs.readFileSync('playwright-report/results.json', 'utf8'));
+
+            const passed = testResults.suites.reduce((sum, s) => sum + s.specs.filter(spec => spec.ok).length, 0);
+            const failed = testResults.suites.reduce((sum, s) => sum + s.specs.filter(spec => !spec.ok).length, 0);
+            const total = passed + failed;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `
+                ## E2E Test Results
+
+                ${failed === 0 ? '✅' : '❌'} **${passed}/${total}** tests passed
+
+                ${failed > 0 ? `**Failed tests:**\n${testResults.suites.flatMap(s => s.specs.filter(spec => !spec.ok).map(spec => `- ${spec.title}`)).join('\n')}` : ''}
+
+                [View full report](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+              `
+            });
+
+    success_criteria:
+      - All E2E tests pass
+      - No critical user flows broken
+
+    failure_actions:
+      - Block PR merge
+      - Attach test videos and screenshots
+      - Notify QA team
+
+  deploy_production:
+    name: Deploy to Production
+    runs_on: ubuntu-latest
+    needs: [quality_checks, security_scan, build_validation]
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    timeout_minutes: 15
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+
+      - name: Setup Node.js
+        action: actions/setup-node@v4
+        with:
+          node_version: "20"
+
+      - name: Deploy to Vercel Production
+        action: amondnet/vercel-action@v25
+        id: deploy-production
+        with:
+          vercel_token: ${{ secrets.VERCEL_TOKEN }}
+          vercel_org_id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel_project_id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel_args: --prod
+          scope: ${{ secrets.VERCEL_ORG_ID }}
+
+      - name: Run database migrations
+        command: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        description: Apply database migrations to production
+        continue_on_error: false
+
+      - name: Warm up cache
+        command: |
+          curl -s https://garmentloop.com/api/health
+          curl -s https://garmentloop.com/api/v1/products?limit=10
+          curl -s https://garmentloop.com/api/v1/categories
+        description: Warm up CDN and application cache
+
+      - name: Create Sentry release
+        command: |
+          npm install -g @sentry/cli
+          export SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}
+          export SENTRY_ORG=${{ secrets.SENTRY_ORG }}
+          export SENTRY_PROJECT=${{ secrets.SENTRY_PROJECT }}
+
+          sentry-cli releases new ${{ github.sha }}
+          sentry-cli releases set-commits ${{ github.sha }} --auto
+          sentry-cli releases finalize ${{ github.sha }}
+          sentry-cli releases deploys ${{ github.sha }} new -e production
+        description: Track deployment in Sentry
+
+      - name: Tag deployment
+        command: |
+          git tag -a "deploy-$(date +%Y%m%d-%H%M%S)" -m "Production deployment ${{ github.sha }}"
+          git push origin --tags
+        description: Tag successful deployment
+
+    outputs:
+      deployment_url: ${{ steps.deploy-production.outputs.preview-url }}
+      deployment_id: ${{ steps.deploy-production.outputs.deployment-id }}
+
+    success_criteria:
+      - Deployment completes successfully
+      - Database migrations applied
+      - Health check passes
+      - Sentry release created
+
+    failure_actions:
+      - Rollback deployment immediately
+      - Notify team via Slack and email
+      - Create incident in issue tracker
+      - Page on-call engineer
+
+  smoke_tests:
+    name: Production Smoke Tests
+    runs_on: ubuntu-latest
+    needs: deploy_production
+    timeout_minutes: 10
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+
+      - name: Health check
+        command: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://garmentloop.com/api/health)
+          if [ $STATUS -ne 200 ]; then
+            echo "Health check failed with status $STATUS"
+            exit 1
+          fi
+        description: Verify health endpoint
+
+      - name: Database health check
+        command: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://garmentloop.com/api/health/db)
+          if [ $STATUS -ne 200 ]; then
+            echo "Database health check failed"
+            exit 1
+          fi
+        description: Verify database connectivity
+
+      - name: Critical page checks
+        command: |
+          # Homepage
+          curl -f https://garmentloop.com/ || exit 1
+
+          # Products API
+          curl -f https://garmentloop.com/api/v1/products?limit=5 || exit 1
+
+          # Categories API
+          curl -f https://garmentloop.com/api/v1/categories || exit 1
+        description: Verify critical pages load
+
+      - name: Response time check
+        command: |
+          RESPONSE_TIME=$(curl -s -o /dev/null -w "%{time_total}" https://garmentloop.com/)
+          THRESHOLD=2.0
+
+          if (( $(echo "$RESPONSE_TIME > $THRESHOLD" | bc -l) )); then
+            echo "Response time ${RESPONSE_TIME}s exceeds threshold ${THRESHOLD}s"
+            exit 1
+          fi
+        description: Verify acceptable response times
+
+      - name: Monitor error rate
+        command: |
+          # Wait 2 minutes for metrics to stabilize
+          sleep 120
+
+          # Check Sentry for elevated error rate
+          # (This would use Sentry API in real implementation)
+          echo "Monitoring error rate..."
+        description: Monitor for elevated errors post-deployment
+
+    success_criteria:
+      - All health checks pass
+      - Critical pages load successfully
+      - Response times acceptable
+      - No elevated error rate
+
+    failure_actions:
+      - Trigger automatic rollback
+      - Create SEV1 incident
+      - Page on-call engineer
+      - Notify all stakeholders
+
+  notify_deployment:
+    name: Notify Deployment Status
+    runs_on: ubuntu-latest
+    needs: [deploy_production, smoke_tests]
+    if: always()
+    timeout_minutes: 5
+
+    steps:
+      - name: Notify Slack - Success
+        if: needs.smoke_tests.result == 'success'
+        action: slackapi/slack-github-action@v1
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "✅ Production Deployment Successful",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "✅ Production Deployment Successful"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Environment:*\nProduction"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Commit:*\n${{ github.sha }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Author:*\n${{ github.actor }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*URL:*\nhttps://garmentloop.com"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Commit Message:*\n${{ github.event.head_commit.message }}"
+                  }
+                }
+              ]
+            }
+
+      - name: Notify Slack - Failure
+        if: needs.smoke_tests.result == 'failure' || needs.deploy_production.result == 'failure'
+        action: slackapi/slack-github-action@v1
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "❌ Production Deployment Failed",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": "❌ Production Deployment Failed"
+                  }
+                },
+                {
+                  "type": "section",
+                  "fields": [
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Environment:*\nProduction"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Commit:*\n${{ github.sha }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Author:*\n${{ github.actor }}"
+                    },
+                    {
+                      "type": "mrkdwn",
+                      "text": "*Failed Job:*\n${{ needs.deploy_production.result == 'failure' && 'Deployment' || 'Smoke Tests' }}"
+                    }
+                  ]
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Action Required:*\nImmediate rollback initiated. Check <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|workflow logs>."
+                  }
+                }
+              ]
+            }
+
+  dependency_audit:
+    name: Dependency Audit
+    runs_on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    timeout_minutes: 15
+
+    steps:
+      - name: Checkout code
+        action: actions/checkout@v4
+
+      - name: Setup Node.js
+        action: actions/setup-node@v4
+        with:
+          node_version: "20"
+
+      - name: Check for outdated dependencies
+        command: npm outdated || true
+        description: List outdated dependencies
+
+      - name: Security audit
+        command: npm audit --production --json > audit-results.json
+        continue_on_error: true
+
+      - name: Create issue for vulnerabilities
+        action: actions/github-script@v6
+        if: failure()
+        with:
+          script: |
+            const fs = require('fs');
+            const audit = JSON.parse(fs.readFileSync('audit-results.json', 'utf8'));
+
+            if (audit.metadata.vulnerabilities.total > 0) {
+              github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `Security vulnerabilities detected in dependencies`,
+                body: `
+                  ## Dependency Security Audit
+
+                  **Critical**: ${audit.metadata.vulnerabilities.critical}
+                  **High**: ${audit.metadata.vulnerabilities.high}
+                  **Moderate**: ${audit.metadata.vulnerabilities.moderate}
+                  **Low**: ${audit.metadata.vulnerabilities.low}
+
+                  Run \`npm audit\` for details and \`npm audit fix\` to apply automatic fixes.
+                `,
+                labels: ['security', 'dependencies']
+              });
+            }
+
+  backup_verification:
+    name: Backup Verification
+    runs_on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    timeout_minutes: 30
+
+    steps:
+      - name: Check latest backup
+        command: |
+          # This would check backup service API
+          # Placeholder for actual implementation
+          echo "Checking latest backup timestamp..."
+
+      - name: Verify backup integrity
+        command: |
+          # This would download and verify backup
+          # Placeholder for actual implementation
+          echo "Verifying backup integrity..."
+
+      - name: Alert if backup is old
+        if: failure()
+        action: slackapi/slack-github-action@v1
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "⚠️ Database backup verification failed or backup is older than 48 hours"
+            }
+
+# Secrets Required
+
+secrets:
+  required:
+    - name: VERCEL_TOKEN
+      description: Vercel authentication token
+      scope: [organization, project]
+
+    - name: VERCEL_ORG_ID
+      description: Vercel organization ID
+      scope: organization
+
+    - name: VERCEL_PROJECT_ID
+      description: Vercel project ID
+      scope: project
+
+    - name: PRODUCTION_DATABASE_URL
+      description: Production PostgreSQL connection string
+      scope: production
+
+    - name: PREVIEW_DATABASE_URL
+      description: Preview environment database connection string
+      scope: preview
+
+    - name: SENTRY_AUTH_TOKEN
+      description: Sentry authentication token for releases
+      scope: all
+
+    - name: SENTRY_ORG
+      description: Sentry organization slug
+      scope: all
+
+    - name: SENTRY_PROJECT
+      description: Sentry project slug
+      scope: all
+
+    - name: SLACK_WEBHOOK_URL
+      description: Slack incoming webhook URL for notifications
+      scope: all
+
+    - name: GITHUB_TOKEN
+      description: GitHub token (auto-provided)
+      scope: all
+      auto_provided: true
+
+# Environment Protection Rules
+
+environments:
+  production:
+    protection_rules:
+      - required_reviewers: 1
+        allowed_reviewers: [ops-team, engineering-leads]
+
+      - wait_timer: 0  # No wait, but requires approval
+
+      - branch_policy:
+          protected_branches: [main]
+
+      - deployment_branch_policy:
+          protected_branches: true
+          custom_branch_policies: false
+
+      - prevent_self_review: true
+
+  staging:
+    protection_rules:
+      - required_reviewers: 0
+      - wait_timer: 0
+
+  preview:
+    protection_rules: []
+
+# Rollback Procedure
+
+rollback:
+  manual:
+    steps:
+      - Find previous successful deployment ID
+      - Run: vercel rollback [deployment-url] --token $VERCEL_TOKEN
+      - Verify health checks pass
+      - Notify team via Slack
+
+  automatic:
+    triggers:
+      - smoke_tests_failed: true
+      - error_rate_threshold: 10  # 10% error rate
+      - latency_threshold: 5000  # 5 seconds P95
+
+    actions:
+      - Deploy previous successful version
+      - Create SEV1 incident
+      - Notify all stakeholders
+      - Block new deployments until resolved
+
+# Performance Budgets
+
+performance_budgets:
+  bundle_size:
+    max_total_mb: 3
+    max_js_mb: 1.5
+    max_css_kb: 200
+
+  lighthouse:
+    performance: 85
+    accessibility: 95
+    best_practices: 90
+    seo: 95
+
+  web_vitals:
+    lcp_ms: 2500
+    fid_ms: 100
+    cls: 0.1
+
+# Monitoring Post-Deployment
+
+post_deployment_monitoring:
+  duration_minutes: 30
+
+  metrics:
+    - error_rate:
+        threshold: 5
+        action: auto_rollback
+
+    - p95_latency_ms:
+        threshold: 3000
+        action: alert
+
+    - deployment_health:
+        checks:
+          - api_health
+          - database_health
+          - cache_health
+        interval_seconds: 60
+
+  alert_channels:
+    - slack: "#garmentloop-alerts"
+    - email: ops@garmentloop.com
+    - pagerduty: true
+
+# Notes
+# - All production deployments require manual approval
+# - Preview deployments are automatic for all PRs
+# - Smoke tests must pass before deployment is considered successful
+# - Automatic rollback triggered if smoke tests fail or error rate spikes
+# - All deployments tracked in Sentry for error correlation

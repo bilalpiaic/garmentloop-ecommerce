@@ -1,0 +1,877 @@
+---
+name: Production Infrastructure Provisioning Checklist
+version: 1.0.0
+description: Comprehensive checklist for provisioning and configuring production infrastructure
+last_updated: 2025-01-24
+
+# Infrastructure Components
+
+infrastructure:
+  database:
+    provider: vercel-postgres # or neon, supabase, aws-rds
+    requirements:
+      - id: db-001
+        name: PostgreSQL 15+ provisioned
+        category: provisioning
+        critical: true
+        verification: psql $DATABASE_URL -c "SELECT version();"
+
+      - id: db-002
+        name: Connection pooling enabled
+        category: configuration
+        critical: true
+        verification: Check Prisma connection pool size in schema.prisma
+
+      - id: db-003
+        name: SSL/TLS connections enforced
+        category: security
+        critical: true
+        verification: Check connection string contains sslmode=require
+
+      - id: db-004
+        name: Automated daily backups enabled
+        category: backup
+        critical: true
+        verification: Verify backup schedule in provider dashboard
+
+      - id: db-005
+        name: Geographic backup separation configured
+        category: backup
+        critical: true
+        details: Backups stored in different region than primary database
+        verification: Check backup storage location
+
+      - id: db-006
+        name: Point-in-time recovery enabled (if available)
+        category: backup
+        critical: false
+        verification: Check provider dashboard for PITR settings
+
+      - id: db-007
+        name: Database monitoring enabled
+        category: monitoring
+        critical: true
+        verification: Verify metrics collection in provider dashboard
+
+      - id: db-008
+        name: Query performance insights enabled
+        category: monitoring
+        critical: false
+        verification: Check slow query logging configuration
+
+      - id: db-009
+        name: Connection limit alerts configured
+        category: monitoring
+        critical: true
+        threshold: 80% of max connections
+        verification: Alert rule exists in monitoring system
+
+      - id: db-010
+        name: Read replicas provisioned (if needed)
+        category: scaling
+        critical: false
+        details: For read-heavy workloads
+        verification: Check replica configuration
+
+  cache:
+    provider: vercel-kv # or upstash, redis-cloud
+    requirements:
+      - id: cache-001
+        name: Redis instance provisioned
+        category: provisioning
+        critical: true
+        verification: redis-cli -u $UPSTASH_REDIS_REST_URL ping
+
+      - id: cache-002
+        name: TLS encryption enabled
+        category: security
+        critical: true
+        verification: Connection URL uses https or rediss protocol
+
+      - id: cache-003
+        name: Persistence enabled (if supported)
+        category: configuration
+        critical: false
+        verification: Check persistence settings in dashboard
+
+      - id: cache-004
+        name: Eviction policy configured
+        category: configuration
+        critical: true
+        details: allkeys-lru recommended for caching
+        verification: CONFIG GET maxmemory-policy
+
+      - id: cache-005
+        name: Max memory limit set
+        category: configuration
+        critical: true
+        verification: CONFIG GET maxmemory
+
+      - id: cache-006
+        name: Connection pooling configured
+        category: configuration
+        critical: true
+        verification: Check connection pool size in application code
+
+      - id: cache-007
+        name: Monitoring enabled
+        category: monitoring
+        critical: true
+        verification: Verify metrics collection in dashboard
+
+      - id: cache-008
+        name: Hit rate monitoring configured
+        category: monitoring
+        critical: true
+        threshold: Minimum 80% hit rate
+        verification: Check INFO stats command
+
+  cdn:
+    provider: vercel-edge-network
+    requirements:
+      - id: cdn-001
+        name: Edge network enabled
+        category: provisioning
+        critical: true
+        verification: Deployment regions configured
+
+      - id: cdn-002
+        name: Custom domain configured
+        category: configuration
+        critical: true
+        verification: Domain resolves to Vercel edge network
+
+      - id: cdn-003
+        name: SSL certificate provisioned
+        category: security
+        critical: true
+        verification: curl -I https://garmentloop.com | grep "HTTP/2 200"
+
+      - id: cdn-004
+        name: Cache control headers configured
+        category: configuration
+        critical: true
+        verification: Check next.config.mjs headers configuration
+
+      - id: cdn-005
+        name: Image optimization enabled
+        category: performance
+        critical: true
+        verification: next/image component configured
+
+      - id: cdn-006
+        name: Compression enabled (gzip/brotli)
+        category: performance
+        critical: true
+        verification: curl -I -H "Accept-Encoding: br" https://garmentloop.com
+
+      - id: cdn-007
+        name: DDoS protection active
+        category: security
+        critical: true
+        verification: Vercel Enterprise feature (if applicable)
+
+  secrets_management:
+    provider: vercel-secrets
+    requirements:
+      - id: secret-001
+        name: Environment variables configured per environment
+        category: configuration
+        critical: true
+        environments: [production, staging, preview]
+        verification: vercel env ls
+
+      - id: secret-002
+        name: Sensitive values encrypted
+        category: security
+        critical: true
+        verification: No plaintext secrets in repository
+
+      - id: secret-003
+        name: Database credentials rotated
+        category: security
+        critical: false
+        schedule: Every 90 days
+        verification: Check last rotation date
+
+      - id: secret-004
+        name: API keys documented
+        category: documentation
+        critical: true
+        verification: .env.example file complete
+
+      - id: secret-005
+        name: Secret rotation policy defined
+        category: security
+        critical: true
+        verification: Document exists in runbooks
+
+      - id: secret-006
+        name: Access audit logging enabled
+        category: security
+        critical: true
+        verification: Audit logs available in Vercel dashboard
+
+  feature_flags:
+    provider: vercel-edge-config
+    requirements:
+      - id: flag-001
+        name: Edge Config created
+        category: provisioning
+        critical: true
+        verification: vercel edge-config ls
+
+      - id: flag-002
+        name: Initial feature flags defined
+        category: configuration
+        critical: true
+        flags:
+          - enableCheckout
+          - enableWishlist
+          - enableAIRecommendations
+          - maintenanceMode
+          - maxCartItems
+        verification: Check Edge Config items
+
+      - id: flag-003
+        name: Feature flag SDK integrated
+        category: integration
+        critical: true
+        verification: lib/feature-flags/client.ts exists
+
+      - id: flag-004
+        name: Graceful degradation implemented
+        category: resilience
+        critical: true
+        verification: Default values defined for all flags
+
+      - id: flag-005
+        name: Flag change approval workflow
+        category: process
+        critical: true
+        verification: Process documented in runbook
+
+      - id: flag-006
+        name: Feature flag analytics
+        category: monitoring
+        critical: false
+        verification: Usage tracking implemented
+
+# Security Configuration
+
+security:
+  rate_limiting:
+    requirements:
+      - id: sec-001
+        name: Global rate limiter configured
+        category: middleware
+        critical: true
+        limits:
+          api: 100 requests per minute
+          auth: 5 attempts per 15 minutes
+          admin: 10 requests per minute
+        verification: middleware.ts rate limiting active
+
+      - id: sec-002
+        name: Rate limit headers returned
+        category: middleware
+        critical: true
+        headers:
+          - X-RateLimit-Limit
+          - X-RateLimit-Remaining
+          - X-RateLimit-Reset
+        verification: curl -I https://garmentloop.com/api/health
+
+  headers:
+    requirements:
+      - id: sec-003
+        name: Security headers configured
+        category: headers
+        critical: true
+        headers:
+          - Strict-Transport-Security
+          - X-Frame-Options
+          - X-Content-Type-Options
+          - X-XSS-Protection
+          - Referrer-Policy
+          - Permissions-Policy
+          - Content-Security-Policy
+        verification: curl -I https://garmentloop.com | grep -i security
+
+      - id: sec-004
+        name: CORS policy configured
+        category: headers
+        critical: true
+        verification: Check API route CORS configuration
+
+      - id: sec-005
+        name: CSP policy tested
+        category: headers
+        critical: true
+        verification: Browser console shows no CSP violations
+
+  authentication:
+    requirements:
+      - id: sec-006
+        name: NextAuth.js configured
+        category: configuration
+        critical: true
+        verification: lib/auth/config.ts exists
+
+      - id: sec-007
+        name: Session encryption enabled
+        category: security
+        critical: true
+        verification: NEXTAUTH_SECRET environment variable set
+
+      - id: sec-008
+        name: OAuth providers configured (if applicable)
+        category: configuration
+        critical: false
+        verification: Check auth configuration
+
+      - id: sec-009
+        name: CSRF protection enabled
+        category: security
+        critical: true
+        verification: NextAuth.js CSRF tokens active
+
+      - id: sec-010
+        name: Password policies enforced
+        category: security
+        critical: true
+        requirements:
+          - Minimum 8 characters
+          - Complexity requirements
+        verification: lib/validations/auth.ts
+
+  audit_logging:
+    requirements:
+      - id: sec-011
+        name: Audit log schema defined
+        category: database
+        critical: true
+        verification: prisma/schema.prisma contains AuditLog model
+
+      - id: sec-012
+        name: Critical actions logged
+        category: logging
+        critical: true
+        actions:
+          - User authentication
+          - Order creation
+          - Payment processing
+          - Admin actions
+          - Configuration changes
+        verification: lib/audit/logger.ts
+
+      - id: sec-013
+        name: Log retention policy defined
+        category: compliance
+        critical: true
+        retention: 90 days minimum
+        verification: Policy documented
+
+# Monitoring and Observability
+
+monitoring:
+  error_tracking:
+    provider: sentry
+    requirements:
+      - id: mon-001
+        name: Sentry project created
+        category: provisioning
+        critical: true
+        environments: [production, staging]
+        verification: Sentry dashboard accessible
+
+      - id: mon-002
+        name: Sentry SDK integrated
+        category: integration
+        critical: true
+        files:
+          - sentry.client.config.ts
+          - sentry.server.config.ts
+          - sentry.edge.config.ts
+        verification: Test error appears in Sentry
+
+      - id: mon-003
+        name: Source maps uploaded
+        category: configuration
+        critical: true
+        verification: Stack traces show original source code
+
+      - id: mon-004
+        name: Error sampling configured
+        category: configuration
+        critical: true
+        rate: 10% traces, 100% errors
+        verification: sentry.*.config.ts sample rates set
+
+      - id: mon-005
+        name: Performance monitoring enabled
+        category: monitoring
+        critical: false
+        verification: Sentry Performance tab shows data
+
+      - id: mon-006
+        name: Release tracking configured
+        category: monitoring
+        critical: true
+        verification: Releases appear in Sentry
+
+      - id: mon-007
+        name: Sensitive data filtering
+        category: security
+        critical: true
+        filters:
+          - Cookies
+          - Authorization headers
+          - Password fields
+        verification: Check beforeSend function
+
+  uptime_monitoring:
+    provider: betterstack # or uptimerobot, pingdom
+    requirements:
+      - id: mon-008
+        name: Uptime monitors configured
+        category: configuration
+        critical: true
+        endpoints:
+          - name: Homepage
+            url: https://garmentloop.com
+            interval: 60s
+          - name: API Health
+            url: https://garmentloop.com/api/health
+            interval: 60s
+          - name: Database Health
+            url: https://garmentloop.com/api/health/db
+            interval: 300s
+        verification: Monitors active in dashboard
+
+      - id: mon-009
+        name: Uptime SLO defined
+        category: slo
+        critical: true
+        target: 99.9% uptime
+        verification: SLO documented
+
+      - id: mon-010
+        name: Status page configured (optional)
+        category: communication
+        critical: false
+        verification: Public status page accessible
+
+  analytics:
+    provider: vercel-analytics
+    requirements:
+      - id: mon-011
+        name: Vercel Analytics enabled
+        category: integration
+        critical: true
+        verification: Analytics component in layout.tsx
+
+      - id: mon-012
+        name: Speed Insights enabled
+        category: performance
+        critical: true
+        verification: SpeedInsights component in layout.tsx
+
+      - id: mon-013
+        name: Web Vitals tracking configured
+        category: performance
+        critical: true
+        metrics:
+          - LCP (Largest Contentful Paint)
+          - FID (First Input Delay)
+          - CLS (Cumulative Layout Shift)
+          - FCP (First Contentful Paint)
+          - TTFB (Time to First Byte)
+        verification: lib/monitoring/vitals.ts
+
+      - id: mon-014
+        name: Custom events tracked (optional)
+        category: analytics
+        critical: false
+        verification: Custom tracking implementation
+
+  alerting:
+    requirements:
+      - id: mon-015
+        name: Slack workspace integrated
+        category: integration
+        critical: true
+        channels:
+          - "#garmentloop-alerts"
+          - "#deployments"
+        verification: SLACK_WEBHOOK_URL configured
+
+      - id: mon-016
+        name: Alert severity levels defined
+        category: configuration
+        critical: true
+        levels:
+          - CRITICAL (immediate response)
+          - HIGH (1 hour response)
+          - MEDIUM (4 hour response)
+          - LOW (24 hour response)
+        verification: lib/alerting/slack.ts
+
+      - id: mon-017
+        name: Alert rules configured
+        category: configuration
+        critical: true
+        rules:
+          - Error rate > 5% for 5 minutes
+          - P95 latency > 2000ms for 5 minutes
+          - Service downtime detected
+          - Database connection failures
+        verification: Alert definitions exist
+
+      - id: mon-018
+        name: On-call rotation defined
+        category: process
+        critical: true
+        verification: On-call schedule documented
+
+      - id: mon-019
+        name: Escalation policy defined
+        category: process
+        critical: true
+        verification: Escalation runbook exists
+
+# CI/CD Pipeline
+
+cicd:
+  github_actions:
+    requirements:
+      - id: ci-001
+        name: GitHub Actions workflow created
+        category: configuration
+        critical: true
+        file: .github/workflows/production.yml
+        verification: Workflow file exists and is valid
+
+      - id: ci-002
+        name: Quality checks job configured
+        category: pipeline
+        critical: true
+        checks:
+          - Linting
+          - Type checking
+          - Unit tests
+          - Build validation
+        verification: Workflow runs successfully
+
+      - id: ci-003
+        name: Preview deployment job configured
+        category: pipeline
+        critical: true
+        trigger: Pull requests
+        verification: Preview URLs generated
+
+      - id: ci-004
+        name: E2E tests job configured
+        category: pipeline
+        critical: true
+        verification: Playwright tests run on preview
+
+      - id: ci-005
+        name: Production deployment job configured
+        category: pipeline
+        critical: true
+        trigger: Main branch push
+        verification: Production deploys on merge
+
+      - id: ci-006
+        name: GitHub secrets configured
+        category: security
+        critical: true
+        secrets:
+          - VERCEL_TOKEN
+          - VERCEL_ORG_ID
+          - VERCEL_PROJECT_ID
+          - PRODUCTION_DATABASE_URL
+        verification: Secrets exist in repository settings
+
+      - id: ci-007
+        name: Branch protection rules enabled
+        category: security
+        critical: true
+        rules:
+          - Require PR reviews
+          - Require status checks to pass
+          - Require branches to be up to date
+        verification: Branch protection active on main
+
+      - id: ci-008
+        name: Deployment approval required for production
+        category: process
+        critical: true
+        verification: GitHub environment protection rules
+
+      - id: ci-009
+        name: Database migration job configured
+        category: pipeline
+        critical: true
+        verification: Migrations run automatically
+
+      - id: ci-010
+        name: Rollback procedure documented
+        category: documentation
+        critical: true
+        verification: docs/runbooks/deployment-rollback.md
+
+# Backup and Disaster Recovery
+
+backup:
+  database_backup:
+    requirements:
+      - id: backup-001
+        name: Automated backup schedule configured
+        category: automation
+        critical: true
+        schedule: Daily at 2 AM UTC
+        verification: Backup schedule active
+
+      - id: backup-002
+        name: Backup retention policy configured
+        category: configuration
+        critical: true
+        retention:
+          daily: 30 days
+          monthly: 12 months
+        verification: Policy documented and enforced
+
+      - id: backup-003
+        name: Geographic backup separation
+        category: resilience
+        critical: true
+        requirement: Different continent or region
+        verification: Backup location confirmed
+
+      - id: backup-004
+        name: Backup encryption enabled
+        category: security
+        critical: true
+        verification: Backups stored encrypted
+
+      - id: backup-005
+        name: Backup verification automated
+        category: validation
+        critical: true
+        schedule: Within 48 hours of creation
+        verification: Verification logs exist
+
+      - id: backup-006
+        name: Restoration procedure documented
+        category: documentation
+        critical: true
+        verification: docs/runbooks/database-restore.md
+
+      - id: backup-007
+        name: Restoration tested monthly
+        category: testing
+        critical: true
+        verification: Test restoration logs
+
+  disaster_recovery:
+    requirements:
+      - id: dr-001
+        name: RPO defined and documented
+        category: planning
+        critical: true
+        target: Maximum 1 hour data loss
+        verification: RPO documented
+
+      - id: dr-002
+        name: RTO defined and documented
+        category: planning
+        critical: true
+        target: Maximum 4 hours to restore
+        verification: RTO documented
+
+      - id: dr-003
+        name: Disaster recovery plan created
+        category: documentation
+        critical: true
+        verification: docs/disaster-recovery-plan.md
+
+      - id: dr-004
+        name: Contact list maintained
+        category: communication
+        critical: true
+        verification: Emergency contacts documented
+
+      - id: dr-005
+        name: DR drill conducted annually
+        category: testing
+        critical: true
+        verification: Drill results documented
+
+# Operational Runbooks
+
+runbooks:
+  requirements:
+    - id: run-001
+      name: Incident response runbook
+      category: documentation
+      critical: true
+      file: docs/runbooks/incident-response.md
+      verification: File exists and is current
+
+    - id: run-002
+      name: Deployment rollback runbook
+      category: documentation
+      critical: true
+      file: docs/runbooks/deployment-rollback.md
+      verification: File exists and is current
+
+    - id: run-003
+      name: Database restoration runbook
+      category: documentation
+      critical: true
+      file: docs/runbooks/database-restore.md
+      verification: File exists and is current
+
+    - id: run-004
+      name: Feature flag management runbook
+      category: documentation
+      critical: true
+      file: docs/runbooks/feature-flags.md
+      verification: File exists and is current
+
+    - id: run-005
+      name: Security incident runbook
+      category: documentation
+      critical: true
+      file: docs/runbooks/security-incident.md
+      verification: File exists and is current
+
+    - id: run-006
+      name: Performance degradation runbook
+      category: documentation
+      critical: true
+      file: docs/runbooks/performance-issues.md
+      verification: File exists and is current
+
+    - id: run-007
+      name: Scaling runbook
+      category: documentation
+      critical: false
+      file: docs/runbooks/scaling.md
+      verification: File exists and is current
+
+    - id: run-008
+      name: Secret rotation runbook
+      category: documentation
+      critical: true
+      file: docs/runbooks/secret-rotation.md
+      verification: File exists and is current
+
+# Compliance and Documentation
+
+compliance:
+  requirements:
+    - id: comp-001
+      name: Data retention policy documented
+      category: documentation
+      critical: true
+      verification: Policy document exists
+
+    - id: comp-002
+      name: Privacy policy updated
+      category: legal
+      critical: true
+      verification: Privacy policy accessible
+
+    - id: comp-003
+      name: Terms of service updated
+      category: legal
+      critical: true
+      verification: Terms accessible
+
+    - id: comp-004
+      name: GDPR compliance measures implemented
+      category: compliance
+      critical: true
+      requirements:
+        - Data export capability
+        - Data deletion capability
+        - Cookie consent
+      verification: Features implemented
+
+    - id: comp-005
+      name: Architecture documentation current
+      category: documentation
+      critical: true
+      verification: specs/ directory up to date
+
+    - id: comp-006
+      name: API documentation published
+      category: documentation
+      critical: true
+      verification: API docs accessible
+
+    - id: comp-007
+      name: Change log maintained
+      category: documentation
+      critical: true
+      verification: CHANGELOG.md exists and current
+
+# Sign-off
+
+sign_off:
+  roles:
+    - role: DevOps Engineer
+      responsibilities:
+        - Infrastructure provisioning
+        - CI/CD pipeline configuration
+        - Monitoring setup
+      signature_required: true
+
+    - role: Security Engineer
+      responsibilities:
+        - Security configuration review
+        - Secrets management
+        - Audit logging verification
+      signature_required: true
+
+    - role: Engineering Manager
+      responsibilities:
+        - Overall approval
+        - Budget approval
+        - Team readiness
+      signature_required: true
+
+    - role: Product Manager
+      responsibilities:
+        - Feature flag configuration
+        - Rollout strategy approval
+      signature_required: false
+
+  final_verification:
+    - name: All critical items completed
+      status: pending
+
+    - name: Staging environment validated
+      status: pending
+
+    - name: Production deployment successful
+      status: pending
+
+    - name: Monitoring active and verified
+      status: pending
+
+    - name: Team trained on runbooks
+      status: pending
+
+    - name: Incident response tested
+      status: pending
+
+# Notes
+# - This checklist should be reviewed and updated quarterly
+# - All critical items must be completed before production launch
+# - Non-critical items can be completed post-launch with defined timeline
+# - Each item should be tracked in project management system
+# - Verification steps should be automated where possible
